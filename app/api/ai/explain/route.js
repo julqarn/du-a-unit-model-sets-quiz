@@ -6,11 +6,29 @@ export const runtime = "nodejs";
 
 // The versioned Flash names keep being retired by the API (2.5-flash and
 // 2.0-flash both 404 now; 3.8-flash hangs/503s under load), so try the
-// lightweight model first (fastest, highest free-tier capacity), then the
-// rolling alias, then the newest versioned name. One attempt per model so a
-// slow model cannot make the user wait over a minute.
-const GEMINI_MODELS = ["gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash"];
-const EXPLAIN_TIMEOUT_MS = 15000;
+// lightweight model first, then the rolling alias. One attempt per model and
+// a short timeout: Gemini is the primary, OpenRouter (below) is the backup,
+// and the whole chain must stay inside the serverless time budget.
+const GEMINI_MODELS = ["gemini-2.5-flash-lite", "gemini-flash-latest"];
+const GEMINI_TIMEOUT_MS = 10000;
+
+// OpenRouter free models, verified against https://openrouter.ai/api/v1/models
+// on 2026-12-08 (the free roster rotates; override with OPENROUTER_MODELS as
+// a comma-separated list if a name retires). "openrouter/free" auto-routes to
+// an available free model. Needs a free OPENROUTER_API_KEY (openrouter.ai/keys).
+const OPENROUTER_MODELS = (process.env.OPENROUTER_MODELS || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+if (OPENROUTER_MODELS.length === 0) {
+  OPENROUTER_MODELS.push(
+    "openrouter/free",
+    "google/gemma-4-26b-a4b-it:free",
+    "google/gemma-4-31b-it:free",
+  );
+}
+const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_TIMEOUT_MS = 12000;
 
 // English questions use A B C D labels; PCM use ক খ গ ঘ.
 const BN_LETTERS = ["ক", "খ", "গ", "ঘ"];
@@ -22,13 +40,24 @@ const SUBJECT_BN = {
   English: "ইংরেজি",
 };
 
-function isConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY);
+function providersConfigured() {
+  return {
+    gemini: Boolean(process.env.GEMINI_API_KEY),
+    openrouter: Boolean(process.env.OPENROUTER_API_KEY),
+  };
 }
 
-/** GET /api/ai/explain — { configured: boolean } (no key material ever leaves the server). */
+function isConfigured() {
+  const p = providersConfigured();
+  return p.gemini || p.openrouter;
+}
+
+/** GET /api/ai/explain — { configured, providers: { gemini, openrouter } } (no key material ever leaves the server). */
 export async function GET() {
-  return NextResponse.json({ configured: isConfigured() }, { headers: NO_STORE });
+  return NextResponse.json(
+    { configured: isConfigured(), providers: providersConfigured() },
+    { headers: NO_STORE },
+  );
 }
 
 function optionLabel(subject, index) {
@@ -63,7 +92,7 @@ function buildPrompt({ q, chosenIndex, correctIndex }) {
 async function callGeminiOnce(model, prompt, key) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), EXPLAIN_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -105,8 +134,75 @@ async function askGemini(prompt) {
   let last = { ok: false, status: 502 };
   for (const model of GEMINI_MODELS) {
     last = await callGeminiOnce(model, prompt, key);
-    if (last.ok) return last;
+    if (last.ok) return { ...last, provider: "gemini" };
     // Any failure moves to the next model; the last error is reported.
+  }
+  return last;
+}
+
+async function callOpenRouterOnce(model, prompt, key) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), OPENROUTER_TIMEOUT_MS);
+  try {
+    const res = await fetch(OPENROUTER_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+        "HTTP-Referer": "https://du-a-unit-model-sets-quiz.vercel.app",
+        "X-Title": "DU A Unit Model Sets Quiz",
+      },
+      body: JSON.stringify({
+        model,
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.3,
+        max_tokens: 1000,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      // Capture OpenRouter's error message (no key material) for diagnosis.
+      const errBody = await res.json().catch(() => null);
+      const detail = errBody?.error?.message
+        ? String(errBody.error.message).slice(0, 200)
+        : null;
+      return { ok: false, status: res.status, detail };
+    }
+    const data = await res.json().catch(() => null);
+    const text = (data?.choices?.[0]?.message?.content || "").trim();
+    if (!text) return { ok: false, status: 502 };
+    return { ok: true, text };
+  } catch (e) {
+    if (e?.name === "AbortError") return { ok: false, status: 504 };
+    return { ok: false, status: 502 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function askOpenRouter(prompt) {
+  const key = process.env.OPENROUTER_API_KEY;
+  let last = { ok: false, status: 502 };
+  for (const model of OPENROUTER_MODELS) {
+    last = await callOpenRouterOnce(model, prompt, key);
+    if (last.ok) return { ...last, provider: "openrouter" };
+    // Any failure moves to the next free model; the last error is reported.
+  }
+  return last;
+}
+
+/** Gemini first, OpenRouter free models as backup. Returns { ok, text?, provider?, status?, detail? }. */
+async function askAI(prompt) {
+  const providers = providersConfigured();
+  let last = { ok: false, status: 502 };
+  if (providers.gemini) {
+    last = await askGemini(prompt);
+    if (last.ok) return last;
+  }
+  if (providers.openrouter) {
+    const backup = await askOpenRouter(prompt);
+    if (backup.ok) return backup;
+    last = backup;
   }
   return last;
 }
@@ -233,20 +329,23 @@ export async function POST(request) {
     );
   }
 
-  const result = await askGemini(buildPrompt({ q, chosenIndex, correctIndex }));
+  const result = await askAI(buildPrompt({ q, chosenIndex, correctIndex }));
   if (!result.ok) {
-    // Include the upstream Gemini status (no key material) so a bad key /
+    // Include the upstream status (no key material) so a bad key /
     // disabled API can be diagnosed from the client error alone.
-    console.error(`[ai/explain] Gemini request failed with status ${result.status}${result.detail ? `: ${result.detail}` : ""}`);
+    console.error(`[ai/explain] AI request failed with status ${result.status}${result.detail ? `: ${result.detail}` : ""}`);
     const message =
       result.status === 504
         ? "AI উত্তর দিতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।"
-        : `AI ব্যাখ্যা আনতে সমস্যা হয়েছে (Gemini ${result.status})। একটু পরে আবার চেষ্টা করুন।`;
+        : `AI ব্যাখ্যা আনতে সমস্যা হয়েছে (${result.status})। একটু পরে আবার চেষ্টা করুন।`;
     return NextResponse.json(
       { error: message, upstreamStatus: result.status, detail: result.detail || undefined },
       { status: 502, headers: NO_STORE },
     );
   }
 
-  return NextResponse.json({ explanation: result.text }, { headers: NO_STORE });
+  return NextResponse.json(
+    { explanation: result.text, provider: result.provider },
+    { headers: NO_STORE },
+  );
 }

@@ -26,11 +26,14 @@ Two modes, both with answers graded server-side only:
   feedback per question with the solution revealed for that question only.
 - **AI explanations** — on the results/review screen and in practice, every
   wrongly answered question has an "AI দিয়ে বুঝিয়ে নিন" button. It calls
-  Google Gemini (gemini-2.5-flash) through `POST /api/ai/explain`, which
-  first verifies from the server session that the question was actually
-  answered wrong; unattempted or correctly answered questions are never
-  explained. Needs `GEMINI_API_KEY` (see below); without it the button
-  reports that AI is not set up yet and everything else works normally.
+  Google Gemini first through `POST /api/ai/explain`, and falls back to free
+  OpenRouter models (`openrouter/free`, `google/gemma-4-26b-a4b-it:free`,
+  `google/gemma-4-31b-it:free`) when Gemini fails. The route first verifies
+  from the server session that the question was actually answered wrong;
+  unattempted or correctly answered questions are never explained. Needs
+  `GEMINI_API_KEY` and/or `OPENROUTER_API_KEY` (see below); without either
+  the button reports that AI is not set up yet and everything else works
+  normally.
 - **Weak-topic analysis** — computed locally from attempt history in
   localStorage: a "তোমার দুর্বল টপিক" card on the home page and on the
   results screen shows the weakest chapters (at least 10 attempts each)
@@ -66,6 +69,11 @@ AI explanations need a Google Gemini API key: get one at
 Without it, `POST /api/ai/explain` returns 503 and the app otherwise
 works normally. The key is only ever sent server-side to Google's API;
 it is never logged, printed, or included in any client payload.
+
+Backup provider: if Gemini fails, the route tries free OpenRouter models.
+Get a free key at <https://openrouter.ai/keys> and set `OPENROUTER_API_KEY`
+the same way. Only `:free` models are used, so the backup costs nothing;
+the model list can be overridden with `OPENROUTER_MODELS` (comma-separated).
 
 ## API contract
 
@@ -153,10 +161,10 @@ Without `subject`, all 60 questions of the set in PCME order; with
 2 hours. Each answer response also carries the question's `chapter` /
 `topic` (metadata only, revealed together with the solution).
 
-### `GET /api/ai/explain` — `{ "configured": true|false }`
+### `GET /api/ai/explain` — `{ "configured": true|false, "providers": { "gemini": true|false, "openrouter": true|false } }`
 
-Whether the server has a `GEMINI_API_KEY` configured. No key material is
-ever returned.
+Whether the server has a `GEMINI_API_KEY` and/or `OPENROUTER_API_KEY`
+configured. No key material is ever returned.
 
 ### `POST /api/ai/explain` — body `{ "sessionId" | "examId": "...", "questionId": "s1-physics-1" }`
 
@@ -167,12 +175,13 @@ store first — exams must be submitted with that question answered, and
 practice questions must be in the session's answered map with
 `correct === false`. Unattempted questions → 403, correctly answered
 questions → 400, unknown/expired session → 400, more than 20 explanations
-in one session → 429. Without `GEMINI_API_KEY` → 503 ("AI ব্যাখ্যা এখনো
-সেট করা হয়নি"). A Gemini failure or timeout (25 s) → 502 with a friendly
-message.
+in one session → 429. Without either key → 503 ("AI ব্যাখ্যা এখনো
+সেট করা হয়নি"). Gemini is tried first (10 s per model), then free
+OpenRouter models (12 s per model); if all fail → 502 with a friendly
+message and the upstream status.
 
 ```json
-{ "explanation": "..." }
+{ "explanation": "...", "provider": "gemini" | "openrouter" }
 ```
 
 ### `POST /api/quiz/answer` — body `{ "sessionId": "...", "questionId": "s1-physics-1", "optionKey": "..." }`

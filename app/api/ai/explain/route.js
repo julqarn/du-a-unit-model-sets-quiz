@@ -4,9 +4,13 @@ import { getSession, MAX_EXPLAIN_PER_SESSION } from "../../../../lib/sessions";
 
 export const runtime = "nodejs";
 
-const GEMINI_MODEL = "gemini-2.5-flash";
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
-const EXPLAIN_TIMEOUT_MS = 25000;
+// The versioned Flash names keep being retired by the API (2.5-flash and
+// 2.0-flash both 404 now; 3.8-flash hangs/503s under load), so try the
+// lightweight model first (fastest, highest free-tier capacity), then the
+// rolling alias, then the newest versioned name. One attempt per model so a
+// slow model cannot make the user wait over a minute.
+const GEMINI_MODELS = ["gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash"];
+const EXPLAIN_TIMEOUT_MS = 15000;
 
 // English questions use A B C D labels; PCM use ক খ গ ঘ.
 const BN_LETTERS = ["ক", "খ", "গ", "ঘ"];
@@ -56,12 +60,12 @@ function buildPrompt({ q, chosenIndex, correctIndex }) {
   ].join("\n");
 }
 
-async function askGemini(prompt) {
-  const key = process.env.GEMINI_API_KEY;
+async function callGeminiOnce(model, prompt, key) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), EXPLAIN_TIMEOUT_MS);
   try {
-    const res = await fetch(GEMINI_URL, {
+    const res = await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -74,7 +78,12 @@ async function askGemini(prompt) {
       signal: controller.signal,
     });
     if (!res.ok) {
-      return { ok: false, status: res.status };
+      // Capture Google's error message (no key material) for diagnosis.
+      const errBody = await res.json().catch(() => null);
+      const detail = errBody?.error?.message
+        ? String(errBody.error.message).slice(0, 200)
+        : null;
+      return { ok: false, status: res.status, detail };
     }
     const data = await res.json().catch(() => null);
     const text = data?.candidates?.[0]?.content?.parts
@@ -89,6 +98,17 @@ async function askGemini(prompt) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function askGemini(prompt) {
+  const key = process.env.GEMINI_API_KEY;
+  let last = { ok: false, status: 502 };
+  for (const model of GEMINI_MODELS) {
+    last = await callGeminiOnce(model, prompt, key);
+    if (last.ok) return last;
+    // Any failure moves to the next model; the last error is reported.
+  }
+  return last;
 }
 
 /**
@@ -215,11 +235,17 @@ export async function POST(request) {
 
   const result = await askGemini(buildPrompt({ q, chosenIndex, correctIndex }));
   if (!result.ok) {
+    // Include the upstream Gemini status (no key material) so a bad key /
+    // disabled API can be diagnosed from the client error alone.
+    console.error(`[ai/explain] Gemini request failed with status ${result.status}${result.detail ? `: ${result.detail}` : ""}`);
     const message =
       result.status === 504
         ? "AI উত্তর দিতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।"
-        : "AI ব্যাখ্যা আনতে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।";
-    return NextResponse.json({ error: message }, { status: 502, headers: NO_STORE });
+        : `AI ব্যাখ্যা আনতে সমস্যা হয়েছে (Gemini ${result.status})। একটু পরে আবার চেষ্টা করুন।`;
+    return NextResponse.json(
+      { error: message, upstreamStatus: result.status, detail: result.detail || undefined },
+      { status: 502, headers: NO_STORE },
+    );
   }
 
   return NextResponse.json({ explanation: result.text }, { headers: NO_STORE });

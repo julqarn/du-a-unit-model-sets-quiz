@@ -24,6 +24,9 @@ Two modes, both with answers graded server-side only:
   from set-exam history.
 - **Practice mode** — one subject (15 questions) or a full set, instant
   feedback per question with the solution revealed for that question only.
+  Once an option is picked it is locked, and the next question loads
+  automatically (1.5 s after a correct answer, 4 s after a wrong one so the
+  solution can be read; "এখানেই থাকুন" stops the auto-advance).
 - **AI explanations** — on the results/review screen and in practice, every
   wrongly answered question has an "AI দিয়ে বুঝিয়ে নিন" button. It calls
   Google Gemini first through `POST /api/ai/explain`, and falls back to free

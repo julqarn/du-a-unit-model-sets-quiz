@@ -535,6 +535,10 @@ input:focus-visible {
   border-color: var(--accent);
 }
 
+.option-btn:disabled {
+  cursor: not-allowed;
+}
+
 .option-btn .key {
   flex: none;
   width: 1.7rem;
@@ -610,6 +614,12 @@ input:focus-visible {
 
 .feedback .solution b {
   font-weight: 700;
+}
+
+.feedback .auto-next {
+  margin: 0.6rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
 }
 
 .q-nav {

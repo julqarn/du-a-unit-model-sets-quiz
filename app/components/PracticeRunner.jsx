@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import QuestionView from "./QuestionView";
 import FormattedText from "./FormattedText";
 import AiExplanation from "./AiExplanation";
@@ -24,6 +24,20 @@ export default function PracticeRunner({ set, onExit }) {
   const [answering, setAnswering] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
+  // Auto-advance timer after answering: correct -> quick, wrong -> longer
+  // so the solution can be read. Cleared on any manual navigation.
+  const autoTimer = useRef(null);
+  const [autoNext, setAutoNext] = useState(false);
+
+  const stopAutoNext = () => {
+    if (autoTimer.current) {
+      clearTimeout(autoTimer.current);
+      autoTimer.current = null;
+    }
+    setAutoNext(false);
+  };
+
+  useEffect(() => () => stopAutoNext(), []);
 
   const startPractice = async () => {
     setStarting(true);
@@ -46,6 +60,8 @@ export default function PracticeRunner({ set, onExit }) {
 
   const answer = async (optionKey) => {
     const q = questions[idx];
+    // Once answered, the choice is locked: the option buttons are disabled
+    // and this guard drops any further taps for the same question.
     if (!q || feedback[q.id] || answering) return;
     setAnswering(true);
     setError("");
@@ -67,6 +83,24 @@ export default function PracticeRunner({ set, onExit }) {
           topic: data.topic,
         },
       }));
+      // Auto-advance to the next question so one tap per question is
+      // enough. Correct answers move on quickly; wrong ones wait longer
+      // so the solution can be read. Last question stays put — the user
+      // finishes with "শেষ করুন". The timer only fires while the user is
+      // still on this question.
+      const answeredIdx = idx;
+      const total = questions.length;
+      if (answeredIdx < total - 1) {
+        const delay = data.correct ? 1500 : 4000;
+        setAutoNext(true);
+        autoTimer.current = setTimeout(() => {
+          autoTimer.current = null;
+          setAutoNext(false);
+          setIdx((i) =>
+            i === answeredIdx ? Math.min(total - 1, i + 1) : i,
+          );
+        }, delay);
+      }
     } catch (e) {
       setError(e.message);
     } finally {
@@ -78,14 +112,21 @@ export default function PracticeRunner({ set, onExit }) {
   useEffect(() => {
     if (stage !== "running") return;
     const onKey = (e) => {
-      if (e.key === "ArrowRight") setIdx((i) => Math.min(questions.length - 1, i + 1));
-      if (e.key === "ArrowLeft") setIdx((i) => Math.max(0, i - 1));
+      if (e.key === "ArrowRight") {
+        stopAutoNext();
+        setIdx((i) => Math.min(questions.length - 1, i + 1));
+      }
+      if (e.key === "ArrowLeft") {
+        stopAutoNext();
+        setIdx((i) => Math.max(0, i - 1));
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [stage, questions.length]);
 
   const finishPractice = () => {
+    stopAutoNext();
     const answered = Object.values(feedback);
     const correct = answered.filter((f) => f.correct).length;
     const details = Object.entries(feedback).map(([id, f]) => ({
@@ -115,7 +156,8 @@ export default function PracticeRunner({ set, onExit }) {
         </h2>
         <p>
           উত্তর দিলেই সঙ্গে সঙ্গে সঠিক/ভুল জানতে পারবেন, সাথে ব্যাখ্যাও দেখতে
-          পাবেন। কোনো সময়সীমা নেই।
+          পাবেন। একবার উত্তর দিলে তা আর বদলানো যাবে না, আর উত্তর দেওয়ার পর
+          পরের প্রশ্নে নিজে থেকেই চলে যাবে। কোনো সময়সীমা নেই।
         </p>
         {error ? <div className="alert" role="alert">{error}</div> : null}
         <div className="field">
@@ -240,6 +282,14 @@ export default function PracticeRunner({ set, onExit }) {
           {!fb.correct && sessionId ? (
             <AiExplanation sessionId={sessionId} questionId={q.id} />
           ) : null}
+          {autoNext && idx < total - 1 ? (
+            <p className="auto-next">
+              পরের প্রশ্নে যাচ্ছে…{" "}
+              <button type="button" className="link-btn" onClick={stopAutoNext}>
+                এখানেই থাকুন
+              </button>
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -248,7 +298,10 @@ export default function PracticeRunner({ set, onExit }) {
           type="button"
           className="btn"
           disabled={idx === 0}
-          onClick={() => setIdx((i) => Math.max(0, i - 1))}
+          onClick={() => {
+            stopAutoNext();
+            setIdx((i) => Math.max(0, i - 1));
+          }}
         >
           ← আগেরটি
         </button>
@@ -257,7 +310,10 @@ export default function PracticeRunner({ set, onExit }) {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setIdx((i) => Math.min(total - 1, i + 1))}
+            onClick={() => {
+              stopAutoNext();
+              setIdx((i) => Math.min(total - 1, i + 1));
+            }}
           >
             পরেরটি →
           </button>

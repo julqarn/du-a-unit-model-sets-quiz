@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  getMaxSet,
   getSetQuestions,
   isValidSet,
   isValidSubject,
@@ -17,7 +18,7 @@ export async function POST(request) {
   const { set, subject, shuffle: doShuffle } = body;
 
   if (!isValidSet(set)) {
-    return NextResponse.json({ error: "set must be an integer 1-10" }, { status: 400, headers: NO_STORE });
+    return NextResponse.json({ error: `set must be an integer 1-${getMaxSet()}` }, { status: 400, headers: NO_STORE });
   }
   if (subject !== undefined && subject !== null && !isValidSubject(subject)) {
     return NextResponse.json(

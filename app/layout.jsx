@@ -16,7 +16,7 @@ const anekBangla = Anek_Bangla({
 export const metadata = {
   title: "DU A Unit Model Sets — Quiz",
   description:
-    "Dhaka University A Unit 10 model sets (600 MCQs) — timed exams and practice quizzes with server-side answers.",
+    "Dhaka University A Unit 40 model sets (2400 MCQs) — timed exams and practice quizzes with server-side answers.",
 };
 
 export default function RootLayout({ children }) {

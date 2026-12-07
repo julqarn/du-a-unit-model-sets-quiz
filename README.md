@@ -1,8 +1,9 @@
 # DU A Unit Model Sets — Quiz Web App
 
 A Next.js 15.5 (App Router) + React 19 quiz web app for Junayed's DU A Unit
-10 Model Sets: 600 MCQs (10 sets × 60; Physics / Chemistry / Mathematics /
-English, 15 each), built from the verified v3 model-set dataset.
+40 Model Sets: 2400 MCQs (40 sets × 60; Physics / Chemistry / Mathematics /
+English, 15 each), built from the verified model-set dataset. Sets 1–10 are
+the original v3 sets; sets 11–40 are much harder than sets 1–10.
 
 Live: **https://du-a-unit-model-sets-quiz.vercel.app**
 
@@ -18,8 +19,9 @@ Two modes, both with answers graded server-side only:
 
 ## Data
 
-- 600 v3 MCQs copied verbatim from
-  `~/workspace/goals/dhaka-university-ka-unit-past-questions/hidden_files/du-model-sets-2026-12-07/data/questions.json`.
+- 2400 MCQs copied verbatim from
+  `~/workspace/goals/dhaka-university-ka-unit-past-questions/hidden_files/du-model-sets-2026-12-07/data/questions_web.json`
+  (sets 1–10 identical to the original v3 data; sets 11–40 are much harder).
 - Lives at `data/questions.json` and is imported **only** by
   `lib/serverQuestions.js`. It is never under `public/` and answers /
   solutions are never sent to the client except through the graded
@@ -59,12 +61,12 @@ does not grade in another.
 ### `GET /api/meta`
 
 ```json
-{ "total": 600, "sets": [{ "set": 1, "subjects": {"Physics":15,"Chemistry":15,"Mathematics":15,"English":15}, "difficulty": {"easy":n,"medium":n,"hard":n}, "conceptual": n }] }
+{ "total": 2400, "sets": [{ "set": 1, "subjects": {"Physics":15,"Chemistry":15,"Mathematics":15,"English":15}, "difficulty": {"easy":n,"medium":n,"hard":n}, "conceptual": n }] }
 ```
 
 Counts only — no questions, no answers.
 
-### `POST /api/exam/start` — body `{ "set": 1-10, "durationMin": 5-300 | null }`
+### `POST /api/exam/start` — body `{ "set": 1-40, "durationMin": 5-300 | null }`
 
 `durationMin` is any whole number of minutes from 5 to 300, or `null`
 (also `0`) for an untimed exam. Anything else (non-integer, below 5, above
@@ -92,7 +94,7 @@ have no expiry, so they can be submitted whenever the user is ready.
 
 Unanswered questions have `chosenKey: null` and `correct: false`.
 
-### `POST /api/quiz/start` — body `{ "set": 1-10, "subject": "Physics"|"Chemistry"|"Mathematics"|"English" (optional), "shuffle": true|false (optional) }`
+### `POST /api/quiz/start` — body `{ "set": 1-40, "subject": "Physics"|"Chemistry"|"Mathematics"|"English" (optional), "shuffle": true|false (optional) }`
 
 ```json
 { "sessionId": "<32 hex>", "questions": [ /* same answer-free shape as exam */ ] }

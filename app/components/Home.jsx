@@ -15,7 +15,7 @@ export default function Home({ meta, history, onStartExam, onStartPractice }) {
         <h2>মডেল সেট বেছে নিন</h2>
         <p>
           <span className="num">{toBn(meta.total)}</span>টি প্রশ্ন —{" "}
-          <span className="num">{toBn(10)}</span>টি সেট, প্রতি সেটে{" "}
+          <span className="num">{toBn(meta.sets.length)}</span>টি সেট, প্রতি সেটে{" "}
           <span className="num">{toBn(60)}</span>টি প্রশ্ন। সময় ধরে পরীক্ষা দিন
           অথবা নিজের মতো করে অনুশীলন করুন।
         </p>

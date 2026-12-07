@@ -1,5 +1,6 @@
 "use client";
 
+import WeakTopics from "./WeakTopics";
 import {
   bestCustomScore,
   bestExamScore,
@@ -11,7 +12,7 @@ import {
   SUBJECTS,
 } from "../lib/client";
 
-export default function Home({ meta, history, onStartExam, onStartPractice, onStartCustomExam }) {
+export default function Home({ meta, history, onStartExam, onStartPractice, onStartCustomExam, onPracticeSubject }) {
   return (
     <div>
       <section className="hero">
@@ -67,6 +68,8 @@ export default function Home({ meta, history, onStartExam, onStartPractice, onSt
           </button>
         </div>
       </section>
+
+      <WeakTopics onPracticeSubject={onPracticeSubject} />
 
       <div className="set-grid">
         {meta.sets.map((s) => {

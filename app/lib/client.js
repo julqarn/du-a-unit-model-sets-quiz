@@ -115,3 +115,84 @@ export function formatDateBn(iso) {
     return "";
   }
 }
+
+// ---- AI status (memoized: one GET per page load) ----
+
+let aiStatusPromise = null;
+
+export function getAiStatus() {
+  if (!aiStatusPromise) {
+    aiStatusPromise = api("/api/ai/explain")
+      .then((d) => ({ configured: Boolean(d.configured) }))
+      .catch(() => ({ configured: false }));
+  }
+  return aiStatusPromise;
+}
+
+// ---- weak-topic analysis (computed locally from history) ----
+//
+// Attempts saved after the AI update carry `details`: one entry per
+// attempted question { id, subject, chapter, topic, correct }. Older
+// attempts without details are skipped. Grouping is per subject+chapter;
+// a chapter needs at least MIN_TOPIC_ATTEMPTS attempts to be ranked, so a
+// couple of unlucky guesses cannot crown a "weak topic".
+
+export const MIN_TOPIC_ATTEMPTS = 10;
+
+export function computeSubjectAccuracy(history) {
+  const bySubject = {};
+  for (const h of history || []) {
+    for (const d of h.details || []) {
+      if (!d.subject) continue;
+      const s = (bySubject[d.subject] =
+        bySubject[d.subject] || { subject: d.subject, attempted: 0, correct: 0 });
+      s.attempted += 1;
+      if (d.correct) s.correct += 1;
+    }
+  }
+  return Object.values(bySubject)
+    .map((s) => ({
+      ...s,
+      accuracy: s.attempted ? Math.round((s.correct / s.attempted) * 100) : 0,
+    }))
+    .sort((a, b) => a.accuracy - b.accuracy || b.attempted - a.attempted);
+}
+
+/**
+ * Weakest chapters, weakest first. Each entry:
+ * { subject, chapter, attempted, correct, accuracy }.
+ * Returns [] when no chapter has enough data yet.
+ */
+export function computeWeakTopics(history, limit = 5) {
+  const byKey = {};
+  for (const h of history || []) {
+    for (const d of h.details || []) {
+      if (!d.subject || !d.chapter) continue;
+      const key = `${d.subject}|||${d.chapter}`;
+      const row = (byKey[key] =
+        byKey[key] || {
+          subject: d.subject,
+          chapter: d.chapter,
+          attempted: 0,
+          correct: 0,
+        });
+      row.attempted += 1;
+      if (d.correct) row.correct += 1;
+    }
+  }
+  return Object.values(byKey)
+    .filter((r) => r.attempted >= MIN_TOPIC_ATTEMPTS)
+    .map((r) => ({
+      ...r,
+      accuracy: Math.round((r.correct / r.attempted) * 100),
+    }))
+    .sort((a, b) => a.accuracy - b.accuracy || b.attempted - a.attempted)
+    .slice(0, limit);
+}
+
+/** Total attempted questions that carry per-question details. */
+export function detailedAttemptCount(history) {
+  let n = 0;
+  for (const h of history || []) n += (h.details || []).length;
+  return n;
+}

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import QuestionView from "./QuestionView";
 import FormattedText from "./FormattedText";
+import AiExplanation from "./AiExplanation";
+import WeakTopics from "./WeakTopics";
 import {
   api,
   fmtClock,
@@ -154,14 +156,16 @@ function Palette({ questions, idx, answers, marked, onJump }) {
   );
 }
 
-export default function ExamRunner({ set, mode = "set", onExit }) {
+export default function ExamRunner({ set, mode = "set", initialSubject, onPracticeSubject, onExit }) {
   const isRandom = mode === "random";
   const [stage, setStage] = useState("setup"); // setup | running | results | retry
   const [durationMin, setDurationMin] = useState(60);
   const [timerMode, setTimerMode] = useState("preset"); // preset | custom | untimed
   const [customMin, setCustomMin] = useState("60");
   const [customError, setCustomError] = useState("");
-  const [randomSubject, setRandomSubject] = useState("Physics");
+  const [randomSubject, setRandomSubject] = useState(
+    initialSubject && SUBJECTS.includes(initialSubject) ? initialSubject : "Physics",
+  );
   const [count, setCount] = useState("30");
   const [countError, setCountError] = useState("");
   const [examId, setExamId] = useState(null);
@@ -243,6 +247,15 @@ export default function ExamRunner({ set, mode = "set", onExit }) {
         answers: answersRef.current,
       });
       setResult(data);
+      // Per-question details (chapter/topic/correct) power the weak-topic
+      // analysis; they come from the server's graded results.
+      const details = (data.results || []).map((r) => ({
+        id: r.id,
+        subject: r.subject,
+        chapter: r.chapter,
+        topic: r.topic,
+        correct: r.correct,
+      }));
       // Custom exams are recorded separately (kind: "custom") so they
       // never mix into a model's set history on the home page.
       if (isRandom) {
@@ -253,9 +266,10 @@ export default function ExamRunner({ set, mode = "set", onExit }) {
           count: data.total,
           score: data.score,
           total: data.total,
+          details,
         });
       } else {
-        saveAttempt({ set, mode: "exam", score: data.score, total: data.total });
+        saveAttempt({ set, mode: "exam", score: data.score, total: data.total, details });
       }
       setStage("results");
     } catch (e) {
@@ -463,6 +477,8 @@ export default function ExamRunner({ set, mode = "set", onExit }) {
           })}
         </div>
 
+        <WeakTopics onPracticeSubject={onPracticeSubject} />
+
         <div className="panel-actions" style={{ margin: "0 0 1.25rem" }}>
           {wrong.length > 0 && (
             <button
@@ -535,6 +551,9 @@ export default function ExamRunner({ set, mode = "set", onExit }) {
                   <p className="solution">
                     <b>ব্যাখ্যা:</b> <FormattedText text={r.solution} />
                   </p>
+                ) : null}
+                {!r.correct && examId ? (
+                  <AiExplanation sessionId={examId} questionId={r.id} />
                 ) : null}
               </article>
             );

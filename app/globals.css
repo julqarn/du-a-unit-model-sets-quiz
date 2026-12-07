@@ -894,3 +894,101 @@ sub {
 .frac > .num-bottom {
   padding: 0 0.15em;
 }
+
+/* ---------- AI explanation ---------- */
+
+.ai-row {
+  margin-top: 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.btn-ai {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.btn-ai:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.ai-error {
+  color: var(--wrong);
+  font-size: 0.9rem;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.ai-box {
+  margin-top: 0.6rem;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: 0.7rem;
+  padding: 0.8rem 1rem;
+}
+
+.ai-box .ai-title {
+  font-weight: 700;
+  margin: 0 0 0.3rem;
+  color: var(--accent);
+}
+
+.ai-box .ai-text {
+  margin: 0.4rem 0 0;
+  font-size: 0.95rem;
+}
+
+/* ---------- weak topics ---------- */
+
+.weak-panel {
+  margin-bottom: 1.5rem;
+}
+
+.weak-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.weak-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.weak-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.weak-chapter {
+  font-weight: 700;
+}
+
+.weak-stats {
+  color: var(--wrong);
+  font-size: 0.9rem;
+}

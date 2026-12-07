@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import QuestionView from "./QuestionView";
 import FormattedText from "./FormattedText";
+import AiExplanation from "./AiExplanation";
 import {
   api,
   saveAttempt,
@@ -18,7 +19,7 @@ export default function PracticeRunner({ set, onExit }) {
   const [sessionId, setSessionId] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [idx, setIdx] = useState(0);
-  // qid -> { chosenKey, correct, correctKey, solution }
+  // qid -> { chosenKey, correct, correctKey, solution, subject, chapter, topic }
   const [feedback, setFeedback] = useState({});
   const [answering, setAnswering] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -61,6 +62,9 @@ export default function PracticeRunner({ set, onExit }) {
           correct: data.correct,
           correctKey: data.correctKey,
           solution: data.solution,
+          subject: q.subject,
+          chapter: data.chapter,
+          topic: data.topic,
         },
       }));
     } catch (e) {
@@ -84,11 +88,20 @@ export default function PracticeRunner({ set, onExit }) {
   const finishPractice = () => {
     const answered = Object.values(feedback);
     const correct = answered.filter((f) => f.correct).length;
+    const details = Object.entries(feedback).map(([id, f]) => ({
+      id,
+      subject: f.subject,
+      chapter: f.chapter,
+      topic: f.topic,
+      correct: f.correct,
+    }));
     saveAttempt({
       set,
       mode: "practice",
+      subject: subject || null,
       score: correct,
       total: answered.length,
+      details,
     });
     setStage("done");
   };
@@ -223,6 +236,9 @@ export default function PracticeRunner({ set, onExit }) {
             <p className="solution">
               <b>ব্যাখ্যা:</b> <FormattedText text={fb.solution} />
             </p>
+          ) : null}
+          {!fb.correct && sessionId ? (
+            <AiExplanation sessionId={sessionId} questionId={q.id} />
           ) : null}
         </div>
       ) : null}

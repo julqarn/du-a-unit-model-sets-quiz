@@ -5,7 +5,7 @@ import {
   optionIndexFromKey,
   optionKey,
 } from "../../../../lib/serverQuestions";
-import { deleteSession, getSession } from "../../../../lib/sessions";
+import { getSession, markSubmitted } from "../../../../lib/sessions";
 
 export const runtime = "nodejs";
 
@@ -30,15 +30,23 @@ export async function POST(request) {
       { status: 400, headers: NO_STORE },
     );
   }
+  if (session.submitted) {
+    return NextResponse.json(
+      { error: "this exam was already submitted" },
+      { status: 400, headers: NO_STORE },
+    );
+  }
 
   let score = 0;
   const perSubject = {};
   const results = [];
+  const chosen = new Map();
 
   for (const qid of session.questionIds) {
     const q = getQuestionById(qid);
     const chosenKey = answers[qid] ?? null;
     const chosenIndex = chosenKey ? optionIndexFromKey(examId, q, chosenKey) : null;
+    chosen.set(qid, chosenIndex);
     const correctIndex = session.answerMap.get(qid);
     const correct = chosenIndex !== null && chosenIndex === correctIndex;
     if (correct) score += 1;
@@ -50,6 +58,8 @@ export async function POST(request) {
     results.push({
       id: qid,
       subject: q.subject,
+      chapter: q.chapter,
+      topic: q.topic,
       qno: q.qno,
       chosenKey: chosenKey || null,
       correctKey: optionKey(examId, qid, correctIndex),
@@ -58,8 +68,11 @@ export async function POST(request) {
     });
   }
 
-  // One-shot: an exam cannot be submitted twice.
-  deleteSession(examId);
+  // One-shot: an exam cannot be submitted twice. The session is kept (not
+  // deleted) with the chosen answers for SUBMITTED_TTL_MS so
+  // /api/ai/explain can verify attempts after grading; the sweep removes
+  // it afterwards.
+  markSubmitted(session, chosen);
 
   return NextResponse.json(
     {

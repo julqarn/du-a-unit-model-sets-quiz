@@ -44,6 +44,8 @@ export async function POST(request) {
         correct: prior.correct,
         correctKey: optionKey(sessionId, qid, session.answerMap.get(qid)),
         solution: q.solution,
+        chapter: q.chapter,
+        topic: q.topic,
       },
       { headers: NO_STORE },
     );
@@ -51,13 +53,15 @@ export async function POST(request) {
 
   const chosenIndex = optionIndexFromKey(sessionId, q, key);
   const correct = chosenIndex !== null && chosenIndex === session.answerMap.get(qid);
-  session.answered.set(qid, { chosenKey: key, correct });
+  session.answered.set(qid, { chosenKey: key, chosenIndex, correct });
 
   return NextResponse.json(
     {
       correct,
       correctKey: optionKey(sessionId, qid, session.answerMap.get(qid)),
       solution: q.solution,
+      chapter: q.chapter,
+      topic: q.topic,
     },
     { headers: NO_STORE },
   );

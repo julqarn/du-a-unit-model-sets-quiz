@@ -116,17 +116,33 @@ export default function Page() {
               onStartExam={(set) => setView({ name: "exam", set })}
               onStartPractice={(set) => setView({ name: "practice", set })}
               onStartCustomExam={() => setView({ name: "custom-exam" })}
+              onPracticeSubject={(subject) =>
+                setView({ name: "custom-exam", subject })
+              }
             />
           )}
         </>
       )}
 
       {view.name === "exam" && (
-        <ExamRunner set={view.set} onExit={goHome} />
+        <ExamRunner
+          set={view.set}
+          onPracticeSubject={(subject) =>
+            setView({ name: "custom-exam", subject })
+          }
+          onExit={goHome}
+        />
       )}
 
       {view.name === "custom-exam" && (
-        <ExamRunner mode="random" onExit={goHome} />
+        <ExamRunner
+          mode="random"
+          initialSubject={view.subject}
+          onPracticeSubject={(subject) =>
+            setView({ name: "custom-exam", subject })
+          }
+          onExit={goHome}
+        />
       )}
 
       {view.name === "practice" && (

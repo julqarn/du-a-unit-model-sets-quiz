@@ -24,6 +24,18 @@ Two modes, both with answers graded server-side only:
   from set-exam history.
 - **Practice mode** — one subject (15 questions) or a full set, instant
   feedback per question with the solution revealed for that question only.
+- **AI explanations** — on the results/review screen and in practice, every
+  wrongly answered question has an "AI দিয়ে বুঝিয়ে নিন" button. It calls
+  Google Gemini (gemini-2.5-flash) through `POST /api/ai/explain`, which
+  first verifies from the server session that the question was actually
+  answered wrong; unattempted or correctly answered questions are never
+  explained. Needs `GEMINI_API_KEY` (see below); without it the button
+  reports that AI is not set up yet and everything else works normally.
+- **Weak-topic analysis** — computed locally from attempt history in
+  localStorage: a "তোমার দুর্বল টপিক" card on the home page and on the
+  results screen shows the weakest chapters (at least 10 attempts each)
+  with accuracy, plus per-subject accuracy. Each weak topic has a button
+  that opens a custom exam prefilled with that subject.
 
 ## Data
 
@@ -47,6 +59,13 @@ npm run dev                  # or: npm run build && npm start
 option keys; rotate it and every outstanding session key stops working.
 Production uses its own fresh secret set as the `QUIZ_HMAC_SECRET`
 production env var on Vercel (never reuse the local one).
+
+AI explanations need a Google Gemini API key: get one at
+<https://aistudio.google.com/apikey> and set `GEMINI_API_KEY` in
+`.env.local` (locally) and as a production env var on Vercel (Secret type).
+Without it, `POST /api/ai/explain` returns 503 and the app otherwise
+works normally. The key is only ever sent server-side to Google's API;
+it is never logged, printed, or included in any client payload.
 
 ## API contract
 
@@ -93,14 +112,18 @@ no `correct` anywhere in the payload. Sessions live in an in-memory Map
 ### `POST /api/exam/submit` — body `{ "examId": "...", "answers": { "s1-physics-1": "<optionKey>", ... } }`
 
 Graded server-side from the stored answer map. Unknown/expired `examId`
-→ 400. An exam is one-shot: it is deleted after submission. Untimed exams
-have no expiry, so they can be submitted whenever the user is ready.
+→ 400. An exam is one-shot: a second submit → 400. After submission the
+session is kept for 2 hours with the chosen answers (then swept) so
+`/api/ai/explain` can verify attempts; it cannot be re-graded. Untimed
+exams have no expiry, so they can be submitted whenever the user is ready.
 
 ```json
-{ "score": 42, "total": 60, "perSubject": {"Physics": {"correct": 11, "total": 15}, ...}, "results": [{ "id": "s1-physics-1", "subject": "Physics", "qno": 1, "chosenKey": "...", "correctKey": "...", "correct": true, "solution": "..." }] }
+{ "score": 42, "total": 60, "perSubject": {"Physics": {"correct": 11, "total": 15}, ...}, "results": [{ "id": "s1-physics-1", "subject": "Physics", "chapter": "...", "topic": "...", "qno": 1, "chosenKey": "...", "correctKey": "...", "correct": true, "solution": "..." }] }
 ```
 
-Unanswered questions have `chosenKey: null` and `correct: false`.
+Unanswered questions have `chosenKey: null` and `correct: false`. Each
+result also carries `chapter`/`topic` (metadata only) so the client can
+record per-question history for the weak-topic analysis.
 
 ### `POST /api/exam/start-random` — body `{ "subject": "Physics"|"Chemistry"|"Mathematics"|"English", "count": 5-100, "durationMin": 5-300 | null }`
 
@@ -127,7 +150,30 @@ Graded by the shared `/api/exam/submit` route, exactly like a set exam
 
 Without `subject`, all 60 questions of the set in PCME order; with
 `shuffle: true` the question order is shuffled. Quiz sessions expire after
-2 hours.
+2 hours. Each answer response also carries the question's `chapter` /
+`topic` (metadata only, revealed together with the solution).
+
+### `GET /api/ai/explain` — `{ "configured": true|false }`
+
+Whether the server has a `GEMINI_API_KEY` configured. No key material is
+ever returned.
+
+### `POST /api/ai/explain` — body `{ "sessionId" | "examId": "...", "questionId": "s1-physics-1" }`
+
+Returns a short AI explanation in easy Bengali for a question the user
+answered **wrong**: why the correct answer is right, why their choice was
+wrong, and the key concept/formula. The server verifies from its session
+store first — exams must be submitted with that question answered, and
+practice questions must be in the session's answered map with
+`correct === false`. Unattempted questions → 403, correctly answered
+questions → 400, unknown/expired session → 400, more than 20 explanations
+in one session → 429. Without `GEMINI_API_KEY` → 503 ("AI ব্যাখ্যা এখনো
+সেট করা হয়নি"). A Gemini failure or timeout (25 s) → 502 with a friendly
+message.
+
+```json
+{ "explanation": "..." }
+```
 
 ### `POST /api/quiz/answer` — body `{ "sessionId": "...", "questionId": "s1-physics-1", "optionKey": "..." }`
 

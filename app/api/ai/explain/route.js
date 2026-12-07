@@ -9,26 +9,28 @@ export const runtime = "nodejs";
 // lightweight model first, then the rolling alias. One attempt per model and
 // a short timeout: Gemini is the primary, OpenRouter (below) is the backup,
 // and the whole chain must stay inside the serverless time budget.
-const GEMINI_MODELS = ["gemini-2.5-flash-lite", "gemini-flash-latest"];
+const GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-flash-latest"];
 const GEMINI_TIMEOUT_MS = 10000;
 
 // OpenRouter free models, verified against https://openrouter.ai/api/v1/models
 // on 2026-12-08 (the free roster rotates; override with OPENROUTER_MODELS as
-// a comma-separated list if a name retires). "openrouter/free" auto-routes to
-// an available free model. Needs a free OPENROUTER_API_KEY (openrouter.ai/keys).
+// a comma-separated list if a name retires). Spread across providers so one
+// overloaded upstream cannot block the whole backup: Gemma 4 kept returning
+// 429 "Provider returned error" for this key, so the list now leads with
+// Nvidia/Recursive/Liquid models. Needs a free OPENROUTER_API_KEY (openrouter.ai/keys).
 const OPENROUTER_MODELS = (process.env.OPENROUTER_MODELS || "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
 if (OPENROUTER_MODELS.length === 0) {
   OPENROUTER_MODELS.push(
-    "openrouter/free",
-    "google/gemma-4-26b-a4b-it:free",
-    "google/gemma-4-31b-it:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "recursive/flint-latest:free",
+    "liquid/lfm-3-1.7b:free",
   );
 }
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const OPENROUTER_TIMEOUT_MS = 12000;
+const OPENROUTER_TIMEOUT_MS = 10000;
 
 // English questions use A B C D labels; PCM use ক খ গ ঘ.
 const BN_LETTERS = ["ক", "খ", "গ", "ঘ"];
@@ -135,6 +137,7 @@ async function askGemini(prompt) {
   for (const model of GEMINI_MODELS) {
     last = await callGeminiOnce(model, prompt, key);
     if (last.ok) return { ...last, provider: "gemini" };
+    console.error(`[ai/explain] gemini/${model} failed ${last.status}${last.detail ? `: ${last.detail}` : ""}`);
     // Any failure moves to the next model; the last error is reported.
   }
   return last;
@@ -186,6 +189,7 @@ async function askOpenRouter(prompt) {
   for (const model of OPENROUTER_MODELS) {
     last = await callOpenRouterOnce(model, prompt, key);
     if (last.ok) return { ...last, provider: "openrouter" };
+    console.error(`[ai/explain] openrouter/${model} failed ${last.status}${last.detail ? `: ${last.detail}` : ""}`);
     // Any failure moves to the next free model; the last error is reported.
   }
   return last;

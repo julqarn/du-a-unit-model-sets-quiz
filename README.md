@@ -179,7 +179,8 @@ After changing it, redeploy so the new value takes effect.
 
 Source lives at <https://github.com/julqarn/du-a-unit-model-sets-quiz>
 (`main` branch). Pushes to `main` auto-deploy to production on Vercel
-through the connected Git integration.
+through the connected Git integration (verified end-to-end: a push after
+connecting the repo produced a Git-triggered production deployment).
 
 ```bash
 git remote add origin https://github.com/julqarn/du-a-unit-model-sets-quiz.git

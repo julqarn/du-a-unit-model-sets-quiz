@@ -1,0 +1,191 @@
+# DU A Unit Model Sets — Quiz Web App
+
+A Next.js 15.5 (App Router) + React 19 quiz web app for Junayed's DU A Unit
+10 Model Sets: 600 MCQs (10 sets × 60; Physics / Chemistry / Mathematics /
+English, 15 each), built from the verified v3 model-set dataset.
+
+Live: **https://du-a-unit-model-sets-quiz.vercel.app**
+
+Two modes, both with answers graded server-side only:
+
+- **Exam mode** — a full 60-question set on a timer you choose: presets
+  (45 / 60 / 90 min), any custom time from 5 to 300 minutes, or no timer at
+  all (untimed — no countdown, no auto-submit). Also includes a question
+  palette, mark-for-review, a submit-confirm dialog, per-subject results,
+  full review with solutions, and retry-wrong practice.
+- **Practice mode** — one subject (15 questions) or a full set, instant
+  feedback per question with the solution revealed for that question only.
+
+## Data
+
+- 600 v3 MCQs copied verbatim from
+  `~/workspace/goals/dhaka-university-ka-unit-past-questions/hidden_files/du-model-sets-2026-12-07/data/questions.json`.
+- Lives at `data/questions.json` and is imported **only** by
+  `lib/serverQuestions.js`. It is never under `public/` and answers /
+  solutions are never sent to the client except through the graded
+  endpoints below.
+
+## Run locally
+
+```bash
+npm install
+cp .env.example .env.local   # then set a fresh random QUIZ_HMAC_SECRET, e.g. openssl rand -hex 32
+npm run dev                  # or: npm run build && npm start
+```
+
+`.env.local` is gitignored — never commit it. The secret is used to HMAC
+option keys; rotate it and every outstanding session key stops working.
+Production uses its own fresh secret set as the `QUIZ_HMAC_SECRET`
+production env var on Vercel (never reuse the local one).
+
+## API contract
+
+All routes are Node-runtime server routes, JSON only, `Cache-Control: no-store`.
+
+### Question ids
+
+` s{set}-{subjectSlug}-{qno} ` — e.g. `s1-physics-3`.
+Slugs: `physics`, `chemistry`, `mathematics`, `english`.
+Question order in a set is PCME (Physics, Chemistry, Mathematics, English),
+then `qno`.
+
+### Option keys (opaque)
+
+`key = HMAC-SHA256(secret, sessionId + ":" + questionId + ":" + optionIndex)`,
+hex truncated to 16 chars. The client only ever sees keys, never indices.
+Keys are bound to the session that created them — a key from one session
+does not grade in another.
+
+### `GET /api/meta`
+
+```json
+{ "total": 600, "sets": [{ "set": 1, "subjects": {"Physics":15,"Chemistry":15,"Mathematics":15,"English":15}, "difficulty": {"easy":n,"medium":n,"hard":n}, "conceptual": n }] }
+```
+
+Counts only — no questions, no answers.
+
+### `POST /api/exam/start` — body `{ "set": 1-10, "durationMin": 5-300 | null }`
+
+`durationMin` is any whole number of minutes from 5 to 300, or `null`
+(also `0`) for an untimed exam. Anything else (non-integer, below 5, above
+300) → 400 with a clear error. Untimed exams return
+`durationMin: null, expiresAt: null` and never expire, so they can be
+submitted at any time.
+
+```json
+{ "examId": "<32 hex>", "durationMin": 60, "expiresAt": 1736..., "questions": [{ "id": "s1-physics-1", "set": 1, "subject": "Physics", "qno": 1, "question": "...", "passage": "...", "options": [{ "key": "a1b2c3d4e5f6a7b8", "text": "..." }] }] }
+```
+
+All 60 questions of the set, PCME order. No `answer_index`, no `solution`,
+no `correct` anywhere in the payload. Sessions live in an in-memory Map
+(`lib/sessions.js`) with a TTL sweep; a server restart invalidates them.
+
+### `POST /api/exam/submit` — body `{ "examId": "...", "answers": { "s1-physics-1": "<optionKey>", ... } }`
+
+Graded server-side from the stored answer map. Unknown/expired `examId`
+→ 400. An exam is one-shot: it is deleted after submission. Untimed exams
+have no expiry, so they can be submitted whenever the user is ready.
+
+```json
+{ "score": 42, "total": 60, "perSubject": {"Physics": {"correct": 11, "total": 15}, ...}, "results": [{ "id": "s1-physics-1", "subject": "Physics", "qno": 1, "chosenKey": "...", "correctKey": "...", "correct": true, "solution": "..." }] }
+```
+
+Unanswered questions have `chosenKey: null` and `correct: false`.
+
+### `POST /api/quiz/start` — body `{ "set": 1-10, "subject": "Physics"|"Chemistry"|"Mathematics"|"English" (optional), "shuffle": true|false (optional) }`
+
+```json
+{ "sessionId": "<32 hex>", "questions": [ /* same answer-free shape as exam */ ] }
+```
+
+Without `subject`, all 60 questions of the set in PCME order; with
+`shuffle: true` the question order is shuffled. Quiz sessions expire after
+2 hours.
+
+### `POST /api/quiz/answer` — body `{ "sessionId": "...", "questionId": "s1-physics-1", "optionKey": "..." }`
+
+Reveals **only that one question's** solution:
+
+```json
+{ "correct": true, "correctKey": "...", "solution": "..." }
+```
+
+Unknown question → 404; unknown/expired session → 400. Re-answering the
+same question returns the same result (idempotent).
+
+### `GET /api/question/[id]?sessionId=...`
+
+Answer-free question (same shape as a start-payload item). `sessionId` is
+optional; without it, option keys are bound to the question id itself.
+
+`GET /api/question/[id]?sessionId=...&reveal=1` returns the question plus
+`solution` and `correctKey` **only if that question was already answered**
+in the session — otherwise 403. Missing `sessionId` with `reveal=1` → 400;
+unknown/expired session → 400; unknown question → 404.
+
+### Error shape
+
+`{ "error": "<message>" }` with status 400 (bad input / unknown or expired
+session), 403 (reveal before answering), 404 (question not in session /
+not found).
+
+## Answer-protection design
+
+- The question bank (`data/questions.json`) is a server-only import. There
+  is no `public/` directory, so nothing under `data/` is ever served as a
+  static asset (`/questions.json` and `/data/questions.json` both 404).
+- Start payloads (`/api/exam/start`, `/api/quiz/start`) and `/api/meta`
+  contain no `answer_index`, `solution`, or `correct` field — verified by
+  field-name inspection of live payloads (the word "correct" only appears
+  inside two English question wordings, e.g. "grammatically correct
+  sentence", never as a field or value that reveals an answer).
+- The client only ever sees opaque HMAC option keys. Grading happens
+  server-side from the stored per-session answer map.
+- Keys are bound to the session that created them: a key from one session
+  scores 0 in another session (verified by a cross-session exam submit and
+  a cross-session quiz answer).
+- Solutions are revealed only after grading: the full result set on exam
+  submit, or one question at a time on quiz answer. The built client bundle
+  contains no `answer_index` and no answer data — `solution` appears only
+  as the property the UI reads from server-graded responses.
+- Sessions are in-memory (`lib/sessions.js`): a server restart or redeploy
+  invalidates outstanding exams/quizzes. This is a deliberate trade-off for
+  a single-instance deployment; a database would be needed for
+  multi-instance persistence.
+- Honest limit: no web app can fully hide content the browser must display.
+  This design keeps answers out of payloads, bundles and static assets, but
+  a determined user can still read questions/solutions once they are shown
+  on screen.
+
+## Fonts
+
+`next/font/google`: Hind Siliguri for Bengali text, Anek Bangla for
+numbering / numeric content only (`.num` / `[data-numeric]` in
+`app/globals.css`).
+
+## Deploy
+
+Vercel project `julqarn/du-a-unit-model-sets-quiz` (production branch is the
+deployed source; no Git integration — deploys run from the CLI):
+
+```bash
+/usr/bin/vercel --prod   # from the project directory, signed in as julqarn
+```
+
+`QUIZ_HMAC_SECRET` is set as a Production env var on Vercel (Secret type).
+After changing it, redeploy so the new value takes effect.
+
+## GitHub
+
+Source lives at <https://github.com/julqarn/du-a-unit-model-sets-quiz>
+(`main` branch). Pushes to `main` auto-deploy to production on Vercel
+through the connected Git integration.
+
+```bash
+git remote add origin https://github.com/julqarn/du-a-unit-model-sets-quiz.git
+git branch -M main
+git push -u origin main
+```
+
+`.env.local`, `node_modules/`, `.next/` and `.vercel/` are gitignored and
+never pushed.

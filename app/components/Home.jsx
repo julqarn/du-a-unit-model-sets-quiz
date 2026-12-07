@@ -1,14 +1,17 @@
 "use client";
 
 import {
+  bestCustomScore,
   bestExamScore,
   formatDateBn,
   lastAttempt,
+  lastCustomAttempt,
   subjectBn,
   toBn,
+  SUBJECTS,
 } from "../lib/client";
 
-export default function Home({ meta, history, onStartExam, onStartPractice }) {
+export default function Home({ meta, history, onStartExam, onStartPractice, onStartCustomExam }) {
   return (
     <div>
       <section className="hero">
@@ -19,6 +22,50 @@ export default function Home({ meta, history, onStartExam, onStartPractice }) {
           <span className="num">{toBn(60)}</span>টি প্রশ্ন। সময় ধরে পরীক্ষা দিন
           অথবা নিজের মতো করে অনুশীলন করুন।
         </p>
+      </section>
+
+      <section className="panel" style={{ marginBottom: "1.5rem" }}>
+        <h2>কাস্টম পরীক্ষা</h2>
+        <p>
+          যেকোনো একটি বিষয় বেছে নিন — প্রশ্ন সংখ্যা (
+          <span className="num">{toBn(5)}</span>–
+          <span className="num">{toBn(100)}</span>) আর সময় (৪৫/৬০/৯০ মিনিট,
+          কাস্টম <span className="num">{toBn(5)}</span>–
+          <span className="num">{toBn(300)}</span> মিনিট, অথবা সময় ছাড়া)
+          নিজের ইচ্ছা মতো ঠিক করুন। প্রশ্নগুলো{" "}
+          <span className="num">{toBn(meta.sets.length)}</span>টি সেট থেকে
+          এলোমেলোভাবে বাছাই করা হবে।
+        </p>
+        <div className="counts">
+          {SUBJECTS.map((s) => {
+            const best = bestCustomScore(history, s);
+            const last = lastCustomAttempt(history, s);
+            return (
+              <span className="chip" key={s}>
+                {subjectBn(s)}{" "}
+                {best !== null && last ? (
+                  <>
+                    · সেরা <b className="num">{toBn(best)}</b> · শেষ{" "}
+                    <b className="num">
+                      {toBn(last.score)}/{toBn(last.total)}
+                    </b>
+                  </>
+                ) : (
+                  "· এখনো দেওয়া হয়নি"
+                )}
+              </span>
+            );
+          })}
+        </div>
+        <div className="panel-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onStartCustomExam}
+          >
+            কাস্টম পরীক্ষা দিন
+          </button>
+        </div>
       </section>
 
       <div className="set-grid">

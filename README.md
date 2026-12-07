@@ -14,6 +14,14 @@ Two modes, both with answers graded server-side only:
   all (untimed — no countdown, no auto-submit). Also includes a question
   palette, mark-for-review, a submit-confirm dialog, per-subject results,
   full review with solutions, and retry-wrong practice.
+- **Custom exam mode ("কাস্টম পরীক্ষা")** — pick one subject, any question
+  count from 5 to 100, and any time (same presets / custom 5–300 min /
+  untimed as exam mode). The questions are randomly sampled without
+  replacement from that subject's whole bank (600 questions across all 40
+  sets), so every custom exam is a different mix. It reuses the exam
+  runner: palette, mark-for-review, countdown/auto-submit, results with
+  retry-wrong. Custom attempts are recorded in localStorage separately
+  from set-exam history.
 - **Practice mode** — one subject (15 questions) or a full set, instant
   feedback per question with the solution revealed for that question only.
 
@@ -94,6 +102,23 @@ have no expiry, so they can be submitted whenever the user is ready.
 
 Unanswered questions have `chosenKey: null` and `correct: false`.
 
+### `POST /api/exam/start-random` — body `{ "subject": "Physics"|"Chemistry"|"Mathematics"|"English", "count": 5-100, "durationMin": 5-300 | null }`
+
+Starts a custom exam: `count` unique questions of the chosen subject,
+randomly sampled without replacement from that subject's whole bank (600
+questions across all 40 sets). `durationMin` follows the same rules as
+`/api/exam/start` (whole minutes 5–300, or `null`/`0` for untimed).
+Invalid subject, count outside 5–100, or invalid duration → 400 with a
+clear error.
+
+```json
+{ "examId": "<32 hex>", "durationMin": 25, "expiresAt": 1736..., "subject": "Chemistry", "count": 10, "questions": [ /* same answer-free shape as exam, shuffled order */ ] }
+```
+
+No `answer_index`, no `solution`, no `correct` anywhere in the payload.
+Graded by the shared `/api/exam/submit` route, exactly like a set exam
+(one-shot, timed expiry / untimed never expires).
+
 ### `POST /api/quiz/start` — body `{ "set": 1-40, "subject": "Physics"|"Chemistry"|"Mathematics"|"English" (optional), "shuffle": true|false (optional) }`
 
 ```json
@@ -136,7 +161,8 @@ not found).
 - The question bank (`data/questions.json`) is a server-only import. There
   is no `public/` directory, so nothing under `data/` is ever served as a
   static asset (`/questions.json` and `/data/questions.json` both 404).
-- Start payloads (`/api/exam/start`, `/api/quiz/start`) and `/api/meta`
+- Start payloads (`/api/exam/start`, `/api/exam/start-random`,
+  `/api/quiz/start`) and `/api/meta`
   contain no `answer_index`, `solution`, or `correct` field — verified by
   field-name inspection of live payloads (the word "correct" only appears
   inside two English question wordings, e.g. "grammatically correct
@@ -168,7 +194,8 @@ numbering / numeric content only (`.num` / `[data-numeric]` in
 ## Deploy
 
 Vercel project `julqarn/du-a-unit-model-sets-quiz` (production branch is the
-deployed source; no Git integration — deploys run from the CLI):
+deployed source). Pushes to `main` on GitHub auto-deploy to production
+through the connected Git integration.
 
 ```bash
 /usr/bin/vercel --prod   # from the project directory, signed in as julqarn

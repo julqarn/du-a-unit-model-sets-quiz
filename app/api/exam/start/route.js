@@ -4,31 +4,13 @@ import {
   getSetQuestions,
   isValidSet,
   NO_STORE,
+  parseDuration,
   publicQuestion,
   questionId,
 } from "../../../../lib/serverQuestions";
 import { createSession } from "../../../../lib/sessions";
 
 export const runtime = "nodejs";
-
-const MIN_DURATION = 5;
-const MAX_DURATION = 300;
-
-// durationMin: a whole number of minutes from 5 to 300, or null/0 for an
-// untimed exam (no expiry). Anything else is rejected with a 400.
-function parseDuration(value) {
-  if (value === null || value === undefined || value === 0 || value === "0") {
-    return { ok: true, durationMin: null };
-  }
-  const n = Number(value);
-  if (!Number.isInteger(n) || n < MIN_DURATION || n > MAX_DURATION) {
-    return {
-      ok: false,
-      error: `durationMin must be a whole number of minutes from ${MIN_DURATION} to ${MAX_DURATION}, or null for no timer`,
-    };
-  }
-  return { ok: true, durationMin: n };
-}
 
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));

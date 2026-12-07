@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Home from "./components/Home";
 import ExamRunner from "./components/ExamRunner";
 import PracticeRunner from "./components/PracticeRunner";
-import { api, loadHistory } from "./lib/client";
+import { api, loadHistory, toBn } from "./lib/client";
 
 function ThemeToggle() {
   const [theme, setTheme] = useState("light");
@@ -79,7 +79,15 @@ export default function Page() {
         >
           <h1>ঢাকা বিশ্ববিদ্যালয় A ইউনিট — মডেল সেট কুইজ</h1>
           <p className="sub">
-            ১০টি মডেল সেট · ৬০০টি MCQ · সময় ধরে পরীক্ষা ও অনুশীলন
+            {meta ? (
+              <>
+                <span className="num">{toBn(meta.sets.length)}</span>টি মডেল
+                সেট · <span className="num">{toBn(meta.total)}</span>টি MCQ ·
+                সময় ধরে পরীক্ষা ও অনুশীলন
+              </>
+            ) : (
+              "মডেল সেট কুইজ · সময় ধরে পরীক্ষা ও অনুশীলন"
+            )}
           </p>
         </button>
         <ThemeToggle />
@@ -107,6 +115,7 @@ export default function Page() {
               history={history}
               onStartExam={(set) => setView({ name: "exam", set })}
               onStartPractice={(set) => setView({ name: "practice", set })}
+              onStartCustomExam={() => setView({ name: "custom-exam" })}
             />
           )}
         </>
@@ -114,6 +123,10 @@ export default function Page() {
 
       {view.name === "exam" && (
         <ExamRunner set={view.set} onExit={goHome} />
+      )}
+
+      {view.name === "custom-exam" && (
+        <ExamRunner mode="random" onExit={goHome} />
       )}
 
       {view.name === "practice" && (

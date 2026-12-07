@@ -14,6 +14,104 @@ import {
 
 const DURATIONS = [45, 60, 90];
 
+const MIN_COUNT = 5;
+const MAX_COUNT = 100;
+
+// Shared timer picker (presets + custom minutes + untimed), used by both
+// the set-exam and the random custom-exam setup screens.
+function TimerPicker({
+  timerMode,
+  setTimerMode,
+  durationMin,
+  setDurationMin,
+  customMin,
+  setCustomMin,
+  customError,
+  setCustomError,
+  effectiveDuration,
+}) {
+  return (
+    <>
+      <div className="field">
+        <label id="dur-label">সময় বেছে নিন</label>
+        <div className="seg" role="group" aria-labelledby="dur-label">
+          {DURATIONS.map((d) => (
+            <button
+              type="button"
+              key={d}
+              className="seg-btn"
+              aria-pressed={timerMode === "preset" && durationMin === d}
+              onClick={() => {
+                setTimerMode("preset");
+                setDurationMin(d);
+              }}
+            >
+              <span className="num">{toBn(d)}</span> মিনিট
+            </button>
+          ))}
+          <button
+            type="button"
+            className="seg-btn"
+            aria-pressed={timerMode === "custom"}
+            onClick={() => setTimerMode("custom")}
+          >
+            কাস্টম
+          </button>
+          <button
+            type="button"
+            className="seg-btn"
+            aria-pressed={timerMode === "untimed"}
+            onClick={() => setTimerMode("untimed")}
+          >
+            সময় ছাড়া
+          </button>
+        </div>
+      </div>
+      {timerMode === "custom" ? (
+        <div className="field">
+          <label htmlFor="custom-min">কাস্টম সময় (মিনিট)</label>
+          <input
+            id="custom-min"
+            className="num-input"
+            type="number"
+            inputMode="numeric"
+            min={5}
+            max={300}
+            step={1}
+            value={customMin}
+            onChange={(e) => {
+              const v = e.target.value.replace(/[^0-9]/g, "");
+              setCustomMin(v);
+              setCustomError("");
+            }}
+            aria-describedby="custom-min-hint"
+          />
+          <p className="hint" id="custom-min-hint">
+            ৫ থেকে ৩০০ মিনিটের মধ্যে যেকোনো সময় লিখুন।
+          </p>
+          {customError ? (
+            <div className="alert" role="alert">{customError}</div>
+          ) : null}
+        </div>
+      ) : null}
+      <p className="chosen-time">
+        {timerMode === "untimed" ? (
+          <>
+            নির্বাচিত সময়: <b>সময় ছাড়া</b> — কোনো কাউন্টডাউন থাকবে না।
+          </>
+        ) : (
+          <>
+            নির্বাচিত সময়:{" "}
+            <b>
+              <span className="num">{toBn(effectiveDuration || 0)}</span> মিনিট
+            </b>
+          </>
+        )}
+      </p>
+    </>
+  );
+}
+
 function Palette({ questions, idx, answers, marked, onJump }) {
   return (
     <div className="palette-box">
@@ -56,12 +154,16 @@ function Palette({ questions, idx, answers, marked, onJump }) {
   );
 }
 
-export default function ExamRunner({ set, onExit }) {
+export default function ExamRunner({ set, mode = "set", onExit }) {
+  const isRandom = mode === "random";
   const [stage, setStage] = useState("setup"); // setup | running | results | retry
   const [durationMin, setDurationMin] = useState(60);
   const [timerMode, setTimerMode] = useState("preset"); // preset | custom | untimed
   const [customMin, setCustomMin] = useState("60");
   const [customError, setCustomError] = useState("");
+  const [randomSubject, setRandomSubject] = useState("Physics");
+  const [count, setCount] = useState("30");
+  const [countError, setCountError] = useState("");
   const [examId, setExamId] = useState(null);
   const [expiresAt, setExpiresAt] = useState(null);
   const [questions, setQuestions] = useState([]);
@@ -93,10 +195,24 @@ export default function ExamRunner({ set, onExit }) {
       }
       setCustomError("");
     }
+    if (isRandom) {
+      const n = Number(count);
+      if (!Number.isInteger(n) || n < MIN_COUNT || n > MAX_COUNT) {
+        setCountError(`প্রশ্ন সংখ্যা ${MIN_COUNT} থেকে ${MAX_COUNT}-এর মধ্যে হতে হবে।`);
+        return;
+      }
+      setCountError("");
+    }
     setStarting(true);
     setError("");
     try {
-      const data = await api("/api/exam/start", { set, durationMin: effectiveDuration });
+      const data = isRandom
+        ? await api("/api/exam/start-random", {
+            subject: randomSubject,
+            count: Number(count),
+            durationMin: effectiveDuration,
+          })
+        : await api("/api/exam/start", { set, durationMin: effectiveDuration });
       setExamId(data.examId);
       setExpiresAt(data.expiresAt);
       setQuestions(data.questions);
@@ -127,7 +243,20 @@ export default function ExamRunner({ set, onExit }) {
         answers: answersRef.current,
       });
       setResult(data);
-      saveAttempt({ set, mode: "exam", score: data.score, total: data.total });
+      // Custom exams are recorded separately (kind: "custom") so they
+      // never mix into a model's set history on the home page.
+      if (isRandom) {
+        saveAttempt({
+          mode: "exam",
+          kind: "custom",
+          subject: randomSubject,
+          count: data.total,
+          score: data.score,
+          total: data.total,
+        });
+      } else {
+        saveAttempt({ set, mode: "exam", score: data.score, total: data.total });
+      }
       setStage("results");
     } catch (e) {
       submittedRef.current = false;
@@ -135,7 +264,7 @@ export default function ExamRunner({ set, onExit }) {
     } finally {
       setSubmitting(false);
     }
-  }, [examId, set]);
+  }, [examId, set, isRandom, randomSubject]);
 
   // Countdown; auto-submit at 0.
   useEffect(() => {
@@ -178,91 +307,87 @@ export default function ExamRunner({ set, onExit }) {
     return (
       <div className="panel">
         <h2>
-          মডেল সেট <span className="num">{toBn(set)}</span> — পরীক্ষা
-        </h2>
-        <p>
-          <span className="num">{toBn(60)}</span>টি প্রশ্ন, পদার্থবিজ্ঞান →
-          রসায়ন → গণিত → ইংরেজি ক্রমে। সময় থাকলে সময় শেষ হলে উত্তর নিজে
-          থেকেই জমা হয়ে যাবে; সময় ছাড়া বেছে নিলে নিজের মতো করে যতক্ষণ
-          খুশি পরীক্ষা দিতে পারবেন।
-        </p>
-        {error ? <div className="alert" role="alert">{error}</div> : null}
-        <div className="field">
-          <label id="dur-label">সময় বেছে নিন</label>
-          <div className="seg" role="group" aria-labelledby="dur-label">
-            {DURATIONS.map((d) => (
-              <button
-                type="button"
-                key={d}
-                className="seg-btn"
-                aria-pressed={timerMode === "preset" && durationMin === d}
-                onClick={() => {
-                  setTimerMode("preset");
-                  setDurationMin(d);
-                }}
-              >
-                <span className="num">{toBn(d)}</span> মিনিট
-              </button>
-            ))}
-            <button
-              type="button"
-              className="seg-btn"
-              aria-pressed={timerMode === "custom"}
-              onClick={() => setTimerMode("custom")}
-            >
-              কাস্টম
-            </button>
-            <button
-              type="button"
-              className="seg-btn"
-              aria-pressed={timerMode === "untimed"}
-              onClick={() => setTimerMode("untimed")}
-            >
-              সময় ছাড়া
-            </button>
-          </div>
-        </div>
-        {timerMode === "custom" ? (
-          <div className="field">
-            <label htmlFor="custom-min">কাস্টম সময় (মিনিট)</label>
-            <input
-              id="custom-min"
-              className="num-input"
-              type="number"
-              inputMode="numeric"
-              min={5}
-              max={300}
-              step={1}
-              value={customMin}
-              onChange={(e) => {
-                const v = e.target.value.replace(/[^0-9]/g, "");
-                setCustomMin(v);
-                setCustomError("");
-              }}
-              aria-describedby="custom-min-hint"
-            />
-            <p className="hint" id="custom-min-hint">
-              ৫ থেকে ৩০০ মিনিটের মধ্যে যেকোনো সময় লিখুন।
-            </p>
-            {customError ? (
-              <div className="alert" role="alert">{customError}</div>
-            ) : null}
-          </div>
-        ) : null}
-        <p className="chosen-time">
-          {timerMode === "untimed" ? (
-            <>
-              নির্বাচিত সময়: <b>সময় ছাড়া</b> — কোনো কাউন্টডাউন থাকবে না।
-            </>
+          {isRandom ? (
+            <>কাস্টম পরীক্ষা</>
           ) : (
             <>
-              নির্বাচিত সময়:{" "}
-              <b>
-                <span className="num">{toBn(effectiveDuration || 0)}</span> মিনিট
-              </b>
+              মডেল সেট <span className="num">{toBn(set)}</span> — পরীক্ষা
             </>
           )}
-        </p>
+        </h2>
+        {isRandom ? (
+          <p>
+            যেকোনো একটি বিষয় বেছে নিন — প্রশ্নগুলো <span className="num">{toBn(40)}</span>
+           টি সেট থেকে এলোমেলোভাবে বাছাই করা হবে। প্রশ্ন সংখ্যা আর সময়
+            নিজের ইচ্ছা মতো ঠিক করুন।
+          </p>
+        ) : (
+          <p>
+            <span className="num">{toBn(60)}</span>টি প্রশ্ন, পদার্থবিজ্ঞান →
+            রসায়ন → গণিত → ইংরেজি ক্রমে। সময় থাকলে সময় শেষ হলে উত্তর নিজে
+            থেকেই জমা হয়ে যাবে; সময় ছাড়া বেছে নিলে নিজের মতো করে যতক্ষণ
+            খুশি পরীক্ষা দিতে পারবেন।
+          </p>
+        )}
+        {error ? <div className="alert" role="alert">{error}</div> : null}
+        {isRandom ? (
+          <>
+            <div className="field">
+              <label id="subj-label">বিষয় বেছে নিন</label>
+              <div className="seg" role="group" aria-labelledby="subj-label">
+                {SUBJECTS.map((s) => (
+                  <button
+                    type="button"
+                    key={s}
+                    className="seg-btn"
+                    aria-pressed={randomSubject === s}
+                    onClick={() => setRandomSubject(s)}
+                  >
+                    {subjectBn(s)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="custom-count">কতটি প্রশ্ন?</label>
+              <input
+                id="custom-count"
+                className="num-input"
+                type="number"
+                inputMode="numeric"
+                min={MIN_COUNT}
+                max={MAX_COUNT}
+                step={1}
+                value={count}
+                onChange={(e) => {
+                  const v = e.target.value.replace(/[^0-9]/g, "");
+                  setCount(v);
+                  setCountError("");
+                }}
+                aria-describedby="custom-count-hint"
+              />
+              <p className="hint" id="custom-count-hint">
+                <span className="num">{toBn(MIN_COUNT)}</span> থেকে{" "}
+                <span className="num">{toBn(MAX_COUNT)}</span>টির মধ্যে যেকোনো
+                সংখ্যা লিখুন।
+              </p>
+              {countError ? (
+                <div className="alert" role="alert">{countError}</div>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+        <TimerPicker
+          timerMode={timerMode}
+          setTimerMode={setTimerMode}
+          durationMin={durationMin}
+          setDurationMin={setDurationMin}
+          customMin={customMin}
+          setCustomMin={setCustomMin}
+          customError={customError}
+          setCustomError={setCustomError}
+          effectiveDuration={effectiveDuration}
+        />
         <div className="panel-actions">
           <button
             type="button"
@@ -291,8 +416,27 @@ export default function ExamRunner({ set, onExit }) {
       <div>
         <div className="score-hero">
           <h2 style={{ margin: "0 0 0.5rem" }}>
-            মডেল সেট <span className="num">{toBn(set)}</span> — ফলাফল
+            {isRandom ? (
+              <>কাস্টম পরীক্ষা — {subjectBn(randomSubject)} — ফলাফল</>
+            ) : (
+              <>
+                মডেল সেট <span className="num">{toBn(set)}</span> — ফলাফল
+              </>
+            )}
           </h2>
+          {isRandom ? (
+            <p>
+              {subjectBn(randomSubject)} ·{" "}
+              <span className="num">{toBn(result.total)}</span>টি প্রশ্ন ·{" "}
+              {timerMode === "untimed" ? (
+                "সময় ছাড়া"
+              ) : (
+                <>
+                  <span className="num">{toBn(effectiveDuration || 0)}</span> মিনিট
+                </>
+              )}
+            </p>
+          ) : null}
           <div className="big num">
             {toBn(result.score)}/{toBn(result.total)}
           </div>
@@ -410,7 +554,11 @@ export default function ExamRunner({ set, onExit }) {
       return (
         <div className="panel">
           <h2>সব ভুল প্রশ্ন শেষ</h2>
-          <p>এই সেটে আর কোনো ভুল উত্তর নেই।</p>
+          <p>
+            {isRandom
+              ? "এই পরীক্ষায় আর কোনো ভুল উত্তর নেই।"
+              : "এই সেটে আর কোনো ভুল উত্তর নেই।"}
+          </p>
           <div className="panel-actions">
             <button type="button" className="btn btn-primary" onClick={onExit}>
               হোমে ফিরুন
@@ -423,8 +571,14 @@ export default function ExamRunner({ set, onExit }) {
       <div>
         <div className="runner-top">
           <h2>
-            ভুল প্রশ্নগুলো আবার দেখুন — সেট{" "}
-            <span className="num">{toBn(set)}</span>
+            ভুল প্রশ্নগুলো আবার দেখুন —{" "}
+            {isRandom ? (
+              subjectBn(randomSubject)
+            ) : (
+              <>
+                সেট <span className="num">{toBn(set)}</span>
+              </>
+            )}
           </h2>
           <button type="button" className="btn btn-ghost" onClick={() => setStage("results")}>
             ফলাফলে ফিরুন
@@ -483,7 +637,13 @@ export default function ExamRunner({ set, onExit }) {
     <div>
       <div className="runner-top">
         <h2>
-          মডেল সেট <span className="num">{toBn(set)}</span> — পরীক্ষা
+          {isRandom ? (
+            <>কাস্টম পরীক্ষা — {subjectBn(randomSubject)}</>
+          ) : (
+            <>
+              মডেল সেট <span className="num">{toBn(set)}</span> — পরীক্ষা
+            </>
+          )}
         </h2>
         <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
           {expiresAt ? (

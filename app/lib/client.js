@@ -90,6 +90,23 @@ export function lastAttempt(history, set) {
   return mine.length ? mine[mine.length - 1] : null;
 }
 
+// ---- custom-exam history (kept separate from set exams) ----
+
+export function bestCustomScore(history, subject) {
+  const mine = history.filter(
+    (h) => h.kind === "custom" && h.mode === "exam" && h.subject === subject,
+  );
+  if (mine.length === 0) return null;
+  return Math.max(...mine.map((h) => h.score));
+}
+
+export function lastCustomAttempt(history, subject) {
+  const mine = history.filter(
+    (h) => h.kind === "custom" && h.subject === subject,
+  );
+  return mine.length ? mine[mine.length - 1] : null;
+}
+
 export function formatDateBn(iso) {
   try {
     const d = new Date(iso);

@@ -950,6 +950,27 @@ sub {
   font-size: 0.95rem;
 }
 
+.ai-box .ai-section {
+  margin-top: 0.65rem;
+  padding-left: 0.7rem;
+  border-left: 3px solid var(--accent);
+}
+
+.ai-box .ai-section:first-of-type {
+  margin-top: 0.45rem;
+}
+
+.ai-box .ai-sec-title {
+  margin: 0 0 0.15rem;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--accent);
+}
+
+.ai-box .ai-section .ai-text {
+  margin: 0;
+}
+
 /* ---------- weak topics ---------- */
 
 .weak-panel {

@@ -57,7 +57,7 @@ function parseSections(text) {
   return sections.filter((s) => s.body);
 }
 
-export default function AiExplanation({ sessionId, questionId }) {
+export default function AiExplanation({ sessionId, questionId, chosenKey }) {
   const [configured, setConfigured] = useState(null); // null = unknown yet
   const [state, setState] = useState("idle"); // idle | loading | done | error
   const [explanation, setExplanation] = useState("");
@@ -77,7 +77,10 @@ export default function AiExplanation({ sessionId, questionId }) {
     setState("loading");
     setError("");
     try {
-      const data = await api("/api/ai/explain", { sessionId, questionId });
+      // chosenKey is the proof of a wrong attempt: if the server's
+      // in-memory session is gone (redeploy / another instance), it uses
+      // the signed session token + this key to verify the attempt instead.
+      const data = await api("/api/ai/explain", { sessionId, questionId, chosenKey });
       setExplanation(data.explanation || "");
       setState("done");
     } catch (e) {

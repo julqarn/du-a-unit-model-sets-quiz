@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getQuestionById, NO_STORE } from "../../../../lib/serverQuestions";
+import { getQuestionById, NO_STORE, optionIndexFromKey } from "../../../../lib/serverQuestions";
 import { getSession, MAX_EXPLAIN_PER_SESSION } from "../../../../lib/sessions";
+import { verifySessionToken } from "../../../../lib/sessionToken";
 
 export const runtime = "nodejs";
 
@@ -215,7 +216,7 @@ async function askAI(prompt) {
 }
 
 /**
- * POST /api/ai/explain — body { sessionId | examId, questionId }
+ * POST /api/ai/explain — body { sessionId | examId, questionId, chosenKey? }
  *
  * The question must have been answered WRONG in that session: for exams the
  * session must be submitted and the chosen answer recorded; for practice
@@ -223,6 +224,14 @@ async function askAI(prompt) {
  * Unattempted questions (403) and correctly answered questions (400) are
  * never explained, so the correct answer can never be extracted for a
  * question the user has not attempted.
+ *
+ * Fallback: when the in-memory session is gone (redeploy / another
+ * instance), the client sends the chosen option key it already holds from
+ * the graded result. The session id is a signed token, so the server can
+ * verify the question was in that session and decode the chosen answer
+ * from the key — the key itself is proof of an attempt, and a correct
+ * choice is still refused. Expiry is not enforced here, so explanations
+ * still work after a long exam whose token has expired.
  */
 export async function POST(request) {
   const body = await request.json().catch(() => ({}));
@@ -243,10 +252,55 @@ export async function POST(request) {
   }
 
   const session = getSession(sessionId);
+  // Token fallback (see header comment): no in-memory session, but the
+  // client proves a wrong attempt with the chosen option key it was given
+  // in the graded result. chosenKey is optional — in-memory sessions do
+  // not need it.
   if (!session) {
+    const token = verifySessionToken(sessionId);
+    const q = getQuestionById(qid);
+    const chosenKey = body.chosenKey;
+    if (!token || !token.q.includes(qid) || !q || !chosenKey) {
+      return NextResponse.json(
+        { error: "অজানা বা মেয়াদোত্তীর্ণ সেশন" },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+    const chosenIndex = optionIndexFromKey(sessionId, q, chosenKey);
+    if (chosenIndex === null) {
+      return NextResponse.json(
+        { error: "এই প্রশ্নের উত্তর দেওয়া হয়নি" },
+        { status: 403, headers: NO_STORE },
+      );
+    }
+    const correctIndex = q.answer_index;
+    if (chosenIndex === correctIndex) {
+      return NextResponse.json(
+        { error: "এই প্রশ্নের উত্তর সঠিক হয়েছে — AI ব্যাখ্যা শুধু ভুল উত্তরের জন্য" },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+    if (!isConfigured()) {
+      return NextResponse.json(
+        { error: "AI ব্যাখ্যা এখনো সেট করা হয়নি" },
+        { status: 503, headers: NO_STORE },
+      );
+    }
+    const result = await askAI(buildPrompt({ q, chosenIndex, correctIndex }));
+    if (!result.ok) {
+      console.error(`[ai/explain] AI request failed with status ${result.status}${result.detail ? `: ${result.detail}` : ""}`);
+      const message =
+        result.status === 504
+          ? "AI উত্তর দিতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।"
+          : `AI ব্যাখ্যা আনতে সমস্যা হয়েছে (${result.status})। একটু পরে আবার চেষ্টা করুন।`;
+      return NextResponse.json(
+        { error: message, upstreamStatus: result.status, detail: result.detail || undefined },
+        { status: 502, headers: NO_STORE },
+      );
+    }
     return NextResponse.json(
-      { error: "অজানা বা মেয়াদোত্তীর্ণ সেশন" },
-      { status: 400, headers: NO_STORE },
+      { explanation: result.text, provider: result.provider },
+      { headers: NO_STORE },
     );
   }
 

@@ -10,6 +10,7 @@ import {
   shuffle,
 } from "../../../../lib/serverQuestions";
 import { createSession, QUIZ_TTL_MS } from "../../../../lib/sessions";
+import { signSessionToken } from "../../../../lib/sessionToken";
 
 export const runtime = "nodejs";
 
@@ -32,13 +33,19 @@ export async function POST(request) {
   if (doShuffle) qs = shuffle(qs);
 
   const answerMap = new Map(qs.map((q) => [questionId(q), q.answer_index]));
+  const expiresAt = Date.now() + QUIZ_TTL_MS;
+  const questionIds = qs.map((q) => questionId(q));
+  // Signed token as the session id — see /api/exam/start for why: grading
+  // must survive a redeploy / instance switch wiping the in-memory session.
+  const token = signSessionToken({ t: "quiz", s: Number(set), sub: subject || null, exp: expiresAt, q: questionIds });
   const { id: sessionId } = createSession({
+    id: token,
     type: "quiz",
     set: Number(set),
     subject: subject || null,
-    expiresAt: Date.now() + QUIZ_TTL_MS,
+    expiresAt,
     answerMap,
-    questionIds: qs.map((q) => questionId(q)),
+    questionIds,
   });
 
   return NextResponse.json(

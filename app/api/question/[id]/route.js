@@ -2,10 +2,12 @@ import { NextResponse } from "next/server";
 import {
   getQuestionById,
   NO_STORE,
+  optionIndexFromKey,
   optionKey,
   publicQuestion,
 } from "../../../../lib/serverQuestions";
 import { getSession } from "../../../../lib/sessions";
+import { verifySessionToken } from "../../../../lib/sessionToken";
 
 export const runtime = "nodejs";
 
@@ -35,9 +37,30 @@ export async function GET(request, { params }) {
   }
   const session = getSession(sessionId);
   if (!session) {
+    // Fallback: in-memory session gone, but the session id is a signed
+    // token. A chosenKey proving an attempt at this question is enough
+    // to reveal its solution — same proof as the AI-explain fallback.
+    const token = verifySessionToken(sessionId);
+    const chosenKey = searchParams.get("chosenKey");
+    if (!token || !token.q.includes(id) || !chosenKey) {
+      return NextResponse.json(
+        { error: "unknown or expired sessionId" },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+    if (optionIndexFromKey(sessionId, q, chosenKey) === null) {
+      return NextResponse.json(
+        { error: "question has not been answered in this session" },
+        { status: 403, headers: NO_STORE },
+      );
+    }
     return NextResponse.json(
-      { error: "unknown or expired sessionId" },
-      { status: 400, headers: NO_STORE },
+      {
+        ...publicQuestion(q, sessionId),
+        correctKey: optionKey(sessionId, id, q.answer_index),
+        solution: q.solution,
+      },
+      { headers: NO_STORE },
     );
   }
   if (!session.answered.has(id)) {

@@ -5,7 +5,8 @@ import {
   optionIndexFromKey,
   optionKey,
 } from "../../../../lib/serverQuestions";
-import { getSession } from "../../../../lib/sessions";
+import { createSession, getSession } from "../../../../lib/sessions";
+import { isTokenExpired, verifySessionToken } from "../../../../lib/sessionToken";
 
 export const runtime = "nodejs";
 
@@ -23,11 +24,53 @@ export async function POST(request) {
     return NextResponse.json({ error: "optionKey is required" }, { status: 400, headers: NO_STORE });
   }
 
-  const session = getSession(sessionId);
-  if (!session || session.type !== "quiz") {
+  let session = getSession(sessionId);
+  if (session && session.type !== "quiz") session = null;
+
+  if (!session) {
+    // Fallback: the in-memory session is gone (redeploy, or a different
+    // serverless instance). The session id is a signed token carrying the
+    // question ids, so grade this one answer from the question bank
+    // instead of failing. Grading is deterministic per question, so
+    // nothing is lost by not having the answered map.
+    const token = verifySessionToken(sessionId);
+    if (!token || token.t !== "quiz" || isTokenExpired(token) || !token.q.includes(qid)) {
+      return NextResponse.json(
+        { error: "unknown or expired sessionId" },
+        { status: 400, headers: NO_STORE },
+      );
+    }
+    const q = getQuestionById(qid);
+    if (!q) {
+      return NextResponse.json({ error: "question not found in this session" }, { status: 404, headers: NO_STORE });
+    }
+    const chosenIndex = optionIndexFromKey(sessionId, q, key);
+    const correct = chosenIndex !== null && chosenIndex === q.answer_index;
+    // Store the answer in-memory on this instance too, so a later reveal
+    // / AI-explain for the same question takes the normal path here.
+    const answerMap = new Map(token.q.map((id) => {
+      const qq = getQuestionById(id);
+      return [id, qq ? qq.answer_index : null];
+    }));
+    const stored = createSession({
+      id: sessionId,
+      type: "quiz",
+      set: token.s,
+      subject: token.sub,
+      expiresAt: token.exp,
+      answerMap,
+      questionIds: token.q,
+    }).session;
+    stored.answered.set(qid, { chosenKey: key, chosenIndex, correct });
     return NextResponse.json(
-      { error: "unknown or expired sessionId" },
-      { status: 400, headers: NO_STORE },
+      {
+        correct,
+        correctKey: optionKey(sessionId, qid, q.answer_index),
+        solution: q.solution,
+        chapter: q.chapter,
+        topic: q.topic,
+      },
+      { headers: NO_STORE },
     );
   }
 

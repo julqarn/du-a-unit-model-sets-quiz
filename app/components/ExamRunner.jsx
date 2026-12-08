@@ -553,7 +553,7 @@ export default function ExamRunner({ set, mode = "set", initialSubject, onPracti
                   </p>
                 ) : null}
                 {!r.correct && examId ? (
-                  <AiExplanation sessionId={examId} questionId={r.id} />
+                  <AiExplanation sessionId={examId} questionId={r.id} chosenKey={r.chosenKey} />
                 ) : null}
               </article>
             );

@@ -9,6 +9,7 @@ import {
   sampleSubjectQuestions,
 } from "../../../../lib/serverQuestions";
 import { createSession } from "../../../../lib/sessions";
+import { signSessionToken } from "../../../../lib/sessionToken";
 
 export const runtime = "nodejs";
 
@@ -59,13 +60,18 @@ export async function POST(request) {
   const qs = sampleSubjectQuestions(subject, n);
   const answerMap = new Map(qs.map((q) => [questionId(q), q.answer_index]));
   const expiresAt = duration === null ? null : Date.now() + duration * 60 * 1000;
+  const questionIds = qs.map((q) => questionId(q));
+  // Signed token as the exam id — see /api/exam/start for why: grading
+  // must survive a redeploy / instance switch wiping the in-memory session.
+  const token = signSessionToken({ t: "exam", s: null, sub: subject, exp: expiresAt, q: questionIds });
   const { id: examId } = createSession({
+    id: token,
     type: "exam",
     set: null,
     subject,
     expiresAt,
     answerMap,
-    questionIds: qs.map((q) => questionId(q)),
+    questionIds,
   });
 
   // Answer-free payload: no answer_index, no solution, no "correct" anywhere.

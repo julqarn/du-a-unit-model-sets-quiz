@@ -280,7 +280,7 @@ export default function PracticeRunner({ set, onExit }) {
             </p>
           ) : null}
           {!fb.correct && sessionId ? (
-            <AiExplanation sessionId={sessionId} questionId={q.id} />
+            <AiExplanation sessionId={sessionId} questionId={q.id} chosenKey={fb.chosenKey} />
           ) : null}
           {autoNext && idx < total - 1 ? (
             <p className="auto-next">
